@@ -3345,12 +3345,13 @@ function linkedIssueLabel(pull, issue) {
   const [owner, repo, , number] = issue.url.slice(pull.identity.site.length + 1).split("/"), repository = owner + "/" + repo;
   return (repository.toLowerCase() === (pull.identity.owner + "/" + pull.identity.repo).toLowerCase() ? "" : repository) + "#" + number;
 }
+var notLoaded = (value) => value.reason === "NOT_LOADED";
 function metadata(pull) {
   const review = { approved: "Approved", changesRequested: "Changes requested", reviewRequired: "Review required" }, checks = { success: "Checks passed", pending: "Checks pending", failure: "Checks failed" };
   return [
-    [review[pull.review.state] || "Review unavailable", pull.review.reason ? prReasonText(pull.review.reason) : "", pull.review.state === "approved" ? "done" : pull.review.state === "changesRequested" ? "blocked" : "dim"],
-    [pull.discussions.state === "actionable" ? pull.discussions.count + " unresolved" : pull.discussions.state === "none" ? "No open threads" : "Threads unavailable", pull.discussions.reason ? prReasonText(pull.discussions.reason) : "Unresolved review threads", pull.discussions.state === "actionable" ? "blocked" : "dim"],
-    [checks[pull.checks.state] || "Checks unavailable", pull.checks.reason ? prReasonText(pull.checks.reason) : "", pull.checks.state === "success" ? "done" : pull.checks.state === "failure" ? "blocked" : "dim"]
+    [review[pull.review.state] || (notLoaded(pull.review) ? "Review not loaded" : "Review unavailable"), pull.review.reason ? prReasonText(pull.review.reason) : "", pull.review.state === "approved" ? "done" : pull.review.state === "changesRequested" ? "blocked" : "dim"],
+    [pull.discussions.state === "actionable" ? pull.discussions.count + " unresolved" : pull.discussions.state === "none" ? "No open threads" : notLoaded(pull.discussions) ? "Threads not loaded" : "Threads unavailable", pull.discussions.reason ? prReasonText(pull.discussions.reason) : "Unresolved review threads", pull.discussions.state === "actionable" ? "blocked" : "dim"],
+    [checks[pull.checks.state] || (notLoaded(pull.checks) ? "Checks not loaded" : "Checks unavailable"), pull.checks.reason ? prReasonText(pull.checks.reason) : "", pull.checks.state === "success" ? "done" : pull.checks.state === "failure" ? "blocked" : "dim"]
   ];
 }
 function card2(props2) {
@@ -3372,6 +3373,10 @@ function card2(props2) {
   }, { disabled: detail.state === "loading" })).child(div4().flex_1()).when(existing.length > 0, (el) => el.child(div4().text_size(10).text_color(t.accent).tooltip("Existing work is focus-only. A different action is never sent to the running agent.").child(existing.every((slot) => slot.state === "closed") ? "Resume from history" : "Open agent")))).when(expanded, (el) => el.child(v_flex4().gap(4).p(7).rounded(4).bg(t.surface).child(label(pull.base.ref + " ← " + pull.head.ref, { muted: true, size: 10 })).child(label("Head " + pull.head.sha.slice(0, 12), { muted: true, size: 10 })).when(Boolean(detail.error), (row) => row.child(div4().text_size(10).text_color(t.blocked).child(detail.error.message))))).child(actions).child(h_flex4().gap(6).items_center().when(props2.all, (el) => el.child(div4().flex_1().min_w(0).truncate().text_size(10).text_color(t.dim).child((binding.machine || "This Mac") + " · " + (binding.repoRoot.split("/").at(-1) || binding.repoRoot)))).when(!props2.all, (el) => el.child(div4().flex_1())).child(controls));
   return result;
 }
+function bindingError({ binding, error: error2 }) {
+  const g = binding?.github;
+  return g ? g.owner + "/" + g.repo + (binding.machine ? " on " + binding.machine : "") + ": " + error2.message : error2.message;
+}
 function renderPullBoard(props2, cx) {
   const { id: id2, mod, state, view } = props2, t = colors(), width = state.width, narrow = width < 560, query = state.query.toLowerCase(), ready = state.ready?.request === state.requested ? state.ready : null, searched = (ready?.records || []).filter((record) => record.search.includes(query));
   const match = ({ pull: p }, status) => status === "all" || (status === "draft" ? p.state === "open" && p.draft : status === "open" ? p.state === "open" && !p.draft : p.state === status), filtered = searched.filter((p) => match(p, state.status)), rows = filtered.slice(0, state.limit), columns = width >= 1100 ? 3 : width >= 720 ? 2 : 1, batches = [];
@@ -3391,7 +3396,7 @@ function renderPullBoard(props2, cx) {
       eventCx.notify();
     }
   }).child(toolbar).child(filterBar);
-  if (view.errors?.length) root.child(h_flex4().gap(6).items_center().child(div4().flex_1().min_w(0).truncate().text_size(11).text_color(t.blocked).tooltip(view.errors.map((e) => e.error.message).join("\n")).child(view.errors[0].error.message)).child(iconButton(mod, id2 + "-error-settings", "settings", "Check this connection", (_e, eventCx) => props2.onSetup(view.errors[0].binding, eventCx))));
+  if (view.errors?.length) root.child(h_flex4().gap(6).items_center().child(div4().id(id2 + "-error").flex_1().min_w(0).truncate().text_size(11).text_color(t.blocked).tooltip(view.errors.map(bindingError).join("\n")).child(bindingError(view.errors[0]))).child(iconButton(mod, id2 + "-error-settings", "settings", "Check this connection", (_e, eventCx) => props2.onSetup(view.errors[0].binding, eventCx))));
   if (["setup", "unbound"].includes(view.state)) root.child(textButton(id2 + "-connect", "Set up GitHub", (_e, eventCx) => props2.onSetup(void 0, eventCx)));
   return root.child(body).when(rows.length < filtered.length, (el) => el.child(textButton(id2 + "-show-more", "Show more", (_e, eventCx) => {
     state.limit += 60;

@@ -1362,7 +1362,7 @@ var DETAIL_QUERY = `query MissionControlPullDetail($id: ID!) {
     ... on PullRequest {
       id number url state isDraft updatedAt repository { nameWithOwner url }
       headRefName headRefOid baseRefName baseRefOid headRepository { nameWithOwner url }
-      headRef { name target { oid } } baseRef { name target { oid } }
+      headRef { name target { oid } } baseRef { name }
       reviewDecision
       reviewThreads(first: 100) { totalCount nodes { id isResolved isOutdated } pageInfo { hasNextPage } }
       statusCheckRollup {
@@ -1449,7 +1449,7 @@ function checkState(rollup, headSha) {
 function verifiedRef(raw, expected, denied, key) {
   if (denied.has("*") || denied.has(key)) return null;
   if (raw === null) return false;
-  if (!object7(raw) || raw.name !== expected.ref || !sha2(raw.target?.oid) || lower3(raw.target.oid) !== lower3(expected.sha)) fail7("INVALID_SCOPE");
+  if (!object7(raw) || raw.name !== expected.ref || key === "headRef" && (!sha2(raw.target?.oid) || lower3(raw.target.oid) !== lower3(expected.sha))) fail7("INVALID_SCOPE");
   return true;
 }
 function linkedIssues(pull, connection, c) {

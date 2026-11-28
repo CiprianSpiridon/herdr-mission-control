@@ -83,12 +83,14 @@ function linkedIssueLabel(pull,issue){
   const [owner,repo,,number]=issue.url.slice(pull.identity.site.length+1).split('/'),repository=owner+'/'+repo;
   return (repository.toLowerCase()===(pull.identity.owner+'/'+pull.identity.repo).toLowerCase()?'':repository)+'#'+number;
 }
+// A list row carries no review, thread or check state until its details load.
+const notLoaded=value=>value.reason==='NOT_LOADED';
 function metadata(pull){
   const review={approved:'Approved',changesRequested:'Changes requested',reviewRequired:'Review required'},checks={success:'Checks passed',pending:'Checks pending',failure:'Checks failed'};
   return [
-    [review[pull.review.state]||'Review unavailable',pull.review.reason?prReasonText(pull.review.reason):'',pull.review.state==='approved'?'done':pull.review.state==='changesRequested'?'blocked':'dim'],
-    [pull.discussions.state==='actionable'?pull.discussions.count+' unresolved':pull.discussions.state==='none'?'No open threads':'Threads unavailable',pull.discussions.reason?prReasonText(pull.discussions.reason):'Unresolved review threads',pull.discussions.state==='actionable'?'blocked':'dim'],
-    [checks[pull.checks.state]||'Checks unavailable',pull.checks.reason?prReasonText(pull.checks.reason):'',pull.checks.state==='success'?'done':pull.checks.state==='failure'?'blocked':'dim']
+    [review[pull.review.state]||(notLoaded(pull.review)?'Review not loaded':'Review unavailable'),pull.review.reason?prReasonText(pull.review.reason):'',pull.review.state==='approved'?'done':pull.review.state==='changesRequested'?'blocked':'dim'],
+    [pull.discussions.state==='actionable'?pull.discussions.count+' unresolved':pull.discussions.state==='none'?'No open threads':notLoaded(pull.discussions)?'Threads not loaded':'Threads unavailable',pull.discussions.reason?prReasonText(pull.discussions.reason):'Unresolved review threads',pull.discussions.state==='actionable'?'blocked':'dim'],
+    [checks[pull.checks.state]||(notLoaded(pull.checks)?'Checks not loaded':'Checks unavailable'),pull.checks.reason?prReasonText(pull.checks.reason):'',pull.checks.state==='success'?'done':pull.checks.state==='failure'?'blocked':'dim']
   ];
 }
 function card(props){
@@ -116,6 +118,10 @@ function card(props){
 }
 
 /** Dedicated PR surface; no issue workflow groups or repeated provider heading. */
+// One repository's failed read keeps the others' rows; its message names that repository and machine.
+function bindingError({binding,error}){
+  const g=binding?.github;return g?g.owner+'/'+g.repo+(binding.machine?' on '+binding.machine:'')+': '+error.message:error.message;
+}
 export function renderPullBoard(props,cx){
   const {id,mod,state,view}=props,t=colors(),width=state.width,narrow=width<560,query=state.query.toLowerCase(),ready=state.ready?.request===state.requested?state.ready:null,searched=(ready?.records||[]).filter(record=>record.search.includes(query));
   const match=({pull:p},status)=>status==='all'||(status==='draft'?p.state==='open'&&p.draft:status==='open'?p.state==='open'&&!p.draft:p.state===status),filtered=searched.filter(p=>match(p,state.status)),rows=filtered.slice(0,state.limit),columns=width>=1100?3:width>=720?2:1,batches=[];
@@ -127,7 +133,7 @@ export function renderPullBoard(props,cx){
   if(batches.length)body.child(list(listId,batches.length,index=>batches[index].key,index=>h_flex().w_full().pb(10).gap(10).items_start().children(batches[index].entities)).flex_1()).child(Scrollbar.vertical(listId).absolute().top(0).bottom(0).left(0).right(0));
   else body.child(div().id(id+'-empty').p(20).text_size(11).text_color(t.dim).child(!ready||view.state==='loading'?'Loading pull requests…':view.state==='error'?'Pull requests unavailable':view.state==='setup'||view.state==='unbound'?'Choose a repository and connect its GitHub project.':'No matching pull requests'));
   const root=v_flex().id(id).size_full().min_w(0).min_h(0).p(narrow?10:14).gap(10).bg(t.surface).on_size_change((size,eventCx)=>{if(state.width!==size.width){state.width=size.width;eventCx.notify();}}).child(toolbar).child(filterBar);
-  if(view.errors?.length)root.child(h_flex().gap(6).items_center().child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.blocked).tooltip(view.errors.map(e=>e.error.message).join('\n')).child(view.errors[0].error.message)).child(iconButton(mod,id+'-error-settings','settings','Check this connection',(_e,eventCx)=>props.onSetup(view.errors[0].binding,eventCx))));
+  if(view.errors?.length)root.child(h_flex().gap(6).items_center().child(div().id(id+'-error').flex_1().min_w(0).truncate().text_size(11).text_color(t.blocked).tooltip(view.errors.map(bindingError).join('\n')).child(bindingError(view.errors[0]))).child(iconButton(mod,id+'-error-settings','settings','Check this connection',(_e,eventCx)=>props.onSetup(view.errors[0].binding,eventCx))));
   if(['setup','unbound'].includes(view.state))root.child(textButton(id+'-connect','Set up GitHub',(_e,eventCx)=>props.onSetup(undefined,eventCx)));
   return root.child(body).when(rows.length<filtered.length,el=>el.child(textButton(id+'-show-more','Show more',(_e,eventCx)=>{state.limit+=60;eventCx.notify();}))).child(h_flex().gap(8).items_center().child(div().flex_1().text_size(10).text_color(t.dim).child(!ready||view.state==='loading'&&!view.data.length?'Loading':rows.length+' / '+filtered.length+' loaded'+(view.errors?.length?' · Cached':'')))
     .when(Boolean(view.truncated),el=>el.child(label(view.limitReached?'Select a space to see more':'More results',{muted:true,size:10})))

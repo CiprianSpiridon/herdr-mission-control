@@ -176,6 +176,15 @@ function poolFixture(t,{scheduleSleep}={}){
   t.after(()=>state.close());return {cx,state,jobs,events,props,rows,render,async settle(){await Promise.all(jobs);}};
 }
 
+test('a failed repository read names its repository and machine while the other rows stay listed, and list rows read as not loaded',async t=>{
+  const f=poolFixture(t),local=f.rows(1)[0],server=f.rows(1,{machine:'server',connectionId:'personal'})[0];
+  f.props.view={...f.props.view,data:[local,server],errors:[{binding:server.repoBinding,error:{code:'UPSTREAM_UNAVAILABLE',message:'GitHub is temporarily unavailable. Retry this connection.'}},{error:{code:'INVALID_CONFIG',message:'Settings could not be read.'}}]};
+  f.render();await f.settle();const tree=f.render(),text=strings(tree);
+  assert.ok(text.includes('acme/server on server: GitHub is temporarily unavailable. Retry this connection.'));assert.ok(text.includes('2 / 2 loaded · Cached'));
+  assert.ok(text.includes('Review not loaded'));assert.ok(text.includes('Threads not loaded'));assert.ok(text.includes('Checks not loaded'));assert.ok(!text.includes('Review unavailable'));
+  assert.equal(findElement(tree,'pool-error').calls.find(c=>c.method==='tooltip').args[0],'acme/server on server: GitHub is temporarily unavailable. Retry this connection.\nSettings could not be read.');
+});
+
 test('a 120-PR multi-account pool materializes only visible native rows and preserves offscreen controls through Show more, resize and search',async t=>{
   const f=poolFixture(t);f.props.view={...f.props.view,data:[...f.rows(60),...f.rows(60,{machine:'server',connectionId:'personal'})]};f.render();await f.settle();assert.equal(f.state.pool.size,120);
   const painted=[];for(const[key,entry]of f.state.pool){const render=entry.entity.instance.render.bind(entry.entity.instance);entry.entity.instance.render=()=>{painted.push(key);return render();};}

@@ -22,7 +22,7 @@ async function fixture(t){
   const ca=await fs.readFile(cert),requests=[],state={pages:new Map(),rows:new Map(),repositoryId:900,links:true,link:null,graph:null,http:null,slowList:0,entered:null};let origin;
   const repo=(full='acme/web')=>({id:900,full_name:full,name:full.split('/')[1],owner:{login:full.split('/')[0]},html_url:origin+'/'+full});
   const row=(n,extra={})=>{const raw={id:10000+n,node_id:'PR_'+n,number:n,title:'Fix issue '+n,body:'Task data.',state:'open',merged_at:null,draft:false,user:{login:'alice',html_url:origin+'/alice'},updated_at:'2026-10-30T10:00:00Z',url:origin+'/api/v3/repos/acme/web/pulls/'+n,html_url:origin+'/acme/web/pull/'+n,head:{ref:'fix/'+n,sha:HEAD,repo:repo()},base:{ref:'main',sha:BASE,repo:repo()},...extra};state.rows.set(n,raw);return raw;};
-  const graphNode=raw=>({__typename:'PullRequest',id:raw.node_id,number:raw.number,url:raw.html_url,state:raw.merged_at?'MERGED':raw.state.toUpperCase(),isDraft:raw.draft,updatedAt:raw.updated_at,repository:{nameWithOwner:'acme/web',url:origin+'/acme/web'},headRefName:raw.head.ref,headRefOid:raw.head.sha,baseRefName:raw.base.ref,baseRefOid:raw.base.sha,headRepository:raw.head.repo?{nameWithOwner:raw.head.repo.full_name,url:raw.head.repo.html_url}:null,headRef:raw.head.repo?{name:raw.head.ref,target:{oid:raw.head.sha}}:null,baseRef:{name:raw.base.ref,target:{oid:raw.base.sha}},reviewDecision:null,
+  const graphNode=raw=>({__typename:'PullRequest',id:raw.node_id,number:raw.number,url:raw.html_url,state:raw.merged_at?'MERGED':raw.state.toUpperCase(),isDraft:raw.draft,updatedAt:raw.updated_at,repository:{nameWithOwner:'acme/web',url:origin+'/acme/web'},headRefName:raw.head.ref,headRefOid:raw.head.sha,baseRefName:raw.base.ref,baseRefOid:raw.base.sha,headRepository:raw.head.repo?{nameWithOwner:raw.head.repo.full_name,url:raw.head.repo.html_url}:null,headRef:raw.head.repo?{name:raw.head.ref,target:{oid:raw.head.sha}}:null,baseRef:{name:raw.base.ref},reviewDecision:null,
     reviewThreads:{nodes:[{id:'T_'+raw.number,isResolved:false,isOutdated:false}],totalCount:1,pageInfo:{hasNextPage:false}},
     statusCheckRollup:{commit:{oid:raw.head.sha},state:'FAILURE',contexts:{totalCount:1,pageInfo:{hasNextPage:false},nodes:[{__typename:'CheckRun',id:'C_'+raw.number,status:'COMPLETED',conclusion:'FAILURE',checkSuite:{commit:{oid:raw.head.sha}}}]}},closingIssuesReferences:{nodes:[],pageInfo:{hasNextPage:false}}});
   const server=https.createServer({key:await fs.readFile(key),cert:ca},async(req,res)=>{
@@ -132,6 +132,14 @@ test('check runs and legacy contexts require complete same-head evidence before 
   for(const[change,state,reason]of cases){f.state.graph=node=>{change(node);return {data:{node}};};const loaded=(await f.detail(p)).data[0];assert.equal(loaded.checks.state,state);assert.equal(loaded.checks.reason,reason);assert.equal(prActionAvailability(loaded,'fixChecks').enabled,state==='failure');}
   f.state.graph=node=>({data:{node:{...node,statusCheckRollup:null}},errors:[{type:'FORBIDDEN',path:['node','statusCheckRollup'],message:'PRIVATE'}]});assert.equal((await f.detail(p)).data[0].checks.reason,'CHECKS_UNAVAILABLE');
   f.state.graph=node=>{node.statusCheckRollup.contexts.nodes[0].checkSuite.commit.oid=BASE;return {data:{node}};};await assert.rejects(f.detail(p),e=>e.code==='INVALID_SCOPE');
+});
+
+test('a base branch that moved on after the pull request still verifies; a renamed base ref does not',async t=>{
+  const f=await fixture(t);f.state.pages.set(1,[f.row(1)]);const p=(await f.read()).data[0];
+  f.state.graph=node=>({data:{node:{...node,baseRef:{name:'main',target:{oid:'c'.repeat(40)}}}}});const loaded=(await f.detail(p)).data[0];
+  assert.equal(loaded.base.sha,BASE);assert.equal(loaded.base.available,true);assert.equal(loaded.head.available,true);assert.equal(loaded.checks.state,'failure');assert.deepEqual(loaded.discussions,{state:'actionable',count:1});
+  f.state.graph=node=>({data:{node:{...node,baseRef:{name:'release'}}}});await assert.rejects(f.detail(p),e=>e.code==='INVALID_SCOPE');
+  assert.match(f.requests.at(-1).body.query,/baseRef \{ name \}/);
 });
 
 test('deleted refs and accessible forks retain source metadata while disabling unsafe starts',async t=>{
