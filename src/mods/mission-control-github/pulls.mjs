@@ -98,7 +98,7 @@ const DETAIL_QUERY=`query MissionControlPullDetail($id: ID!) {
     ... on PullRequest {
       id number url state isDraft updatedAt repository { nameWithOwner url }
       headRefName headRefOid baseRefName baseRefOid headRepository { nameWithOwner url }
-      headRef { name target { oid } } baseRef { name target { oid } }
+      headRef { name target { oid } } baseRef { name }
       reviewDecision
       reviewThreads(first: 100) { totalCount nodes { id isResolved isOutdated } pageInfo { hasNextPage } }
       statusCheckRollup {
@@ -165,9 +165,10 @@ function checkState(rollup,headSha){
   if(['ERROR','FAILURE'].includes(rollup.state))return unavailable('CHECKS_PARTIAL');
   return {state:states.includes('pending')||rollup.state!=='SUCCESS'?'pending':'success'};
 }
+// The base branch moves on after GitHub records a pull request's base commit, so only the head ref is pinned to its SHA.
 function verifiedRef(raw,expected,denied,key){
   if(denied.has('*')||denied.has(key))return null;if(raw===null)return false;
-  if(!object(raw)||raw.name!==expected.ref||!sha(raw.target?.oid)||lower(raw.target.oid)!==lower(expected.sha))fail('INVALID_SCOPE');return true;
+  if(!object(raw)||raw.name!==expected.ref||key==='headRef'&&(!sha(raw.target?.oid)||lower(raw.target.oid)!==lower(expected.sha)))fail('INVALID_SCOPE');return true;
 }
 function linkedIssues(pull,connection,c){
   const result=[...pull.linkedIssues],seen=new Set(result.map(x=>x.kind+'\0'+x.url));
